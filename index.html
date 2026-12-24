@@ -1,0 +1,948 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Cielo Interactivo de Recuerdos • Feliz Navidad</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;0,700;1,400&family=Inter:wght@300;400;500;600&display=swap" rel="stylesheet">
+  <style>
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      height: 100dvh;
+      overflow: hidden;
+      font-family: 'Inter', sans-serif;
+      background: linear-gradient(180deg, #070b1a 0%, #111936 52%, #1c2541 100%);
+      color: #f8fafc;
+    }
+
+    .font-serif-romantic {
+      font-family: 'Cormorant Garamond', serif;
+    }
+
+    #skyCanvas, #snowCanvas {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+    }
+
+    #skyCanvas {
+      z-index: 1;
+    }
+
+    #snowCanvas {
+      z-index: 35;
+      opacity: 0;
+      transition: opacity 1.2s ease;
+    }
+
+    #snowCanvas.active {
+      opacity: 1;
+    }
+
+    /* Snoopy's doghouse silhouette scene at the bottom center */
+    #snoopyScene {
+      position: fixed;
+      bottom: 0;
+      left: 0;
+      right: 0;
+      height: clamp(120px, 22dvh, 195px);
+      pointer-events: none;
+      z-index: 6;
+    }
+
+    #constellationLayer {
+      position: fixed;
+      inset: 0;
+      z-index: 10;
+    }
+
+    #constellationLines {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+    }
+
+    .constellation-line {
+      stroke: rgba(255, 244, 214, 0.25);
+      stroke-width: 1.5;
+      stroke-dasharray: 4 6;
+      transition: stroke 0.8s ease, stroke-width 0.8s ease, filter 0.8s ease;
+    }
+
+    .constellation-line.lit {
+      stroke: rgba(253, 224, 71, 0.9);
+      stroke-width: 2.2;
+      stroke-dasharray: none;
+      filter: drop-shadow(0 0 8px rgba(250, 204, 21, 0.85));
+    }
+
+    /* Interactive star nodes */
+    .star-node {
+      position: absolute;
+      transform: translate(-50%, -50%);
+      width: 60px;
+      height: 60px;
+      border-radius: 9999px;
+      background: transparent;
+      border: none;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      outline: none;
+      transition: transform 0.3s cubic-bezier(0.22, 1, 0.36, 1);
+      z-index: 12;
+      touch-action: manipulation;
+    }
+
+    @media (max-width: 640px) {
+      .star-node {
+        width: 56px;
+        height: 56px;
+      }
+      .star-tooltip {
+        display: none;
+      }
+    }
+
+    .star-node:hover,
+    .star-node:focus-visible {
+      transform: translate(-50%, -50%) scale(1.18);
+      z-index: 20;
+    }
+
+    .star-halo {
+      position: absolute;
+      width: 44px;
+      height: 44px;
+      border-radius: 9999px;
+      background: radial-gradient(circle, rgba(255, 248, 220, 0.32) 0%, rgba(255, 248, 220, 0) 70%);
+      animation: haloBreath 3.2s ease-in-out infinite;
+      pointer-events: none;
+    }
+
+    .star-node.discovered .star-halo {
+      width: 54px;
+      height: 54px;
+      background: radial-gradient(circle, rgba(253, 224, 71, 0.58) 0%, rgba(245, 158, 11, 0.25) 45%, rgba(245, 158, 11, 0) 75%);
+    }
+
+    .star-badge {
+      position: relative;
+      width: 32px;
+      height: 32px;
+      border-radius: 9999px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: rgba(17, 25, 54, 0.72);
+      border: 1.5px solid rgba(255, 248, 220, 0.78);
+      color: #fff8dc;
+      box-shadow: 0 0 12px rgba(255, 248, 220, 0.55);
+      animation: starPulse 3s ease-in-out infinite;
+      transition: all 0.45s ease;
+    }
+
+    .star-node.discovered .star-badge {
+      background: linear-gradient(135deg, #fef08a 0%, #f59e0b 60%, #fffbeb 100%);
+      color: #0f172a;
+      border-color: #fef9c3;
+      box-shadow: 0 0 18px rgba(253, 224, 71, 0.95), 0 0 32px rgba(245, 158, 11, 0.65);
+      animation: starPulseLit 2.8s ease-in-out infinite;
+    }
+
+    .star-tooltip {
+      position: absolute;
+      bottom: calc(100% + 4px);
+      left: 50%;
+      transform: translateX(-50%) translateY(6px);
+      white-space: nowrap;
+      padding: 5px 12px;
+      border-radius: 9999px;
+      background: rgba(7, 11, 26, 0.9);
+      backdrop-filter: blur(10px);
+      border: 1px solid rgba(253, 224, 71, 0.35);
+      font-size: 0.72rem;
+      font-weight: 500;
+      color: #fef9c3;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.25s ease, transform 0.25s ease;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+    }
+
+    .star-node:hover .star-tooltip,
+    .star-node:focus-visible .star-tooltip {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+
+    @keyframes starPulse {
+      0%, 100% { transform: scale(0.95); opacity: 0.88; }
+      50% { transform: scale(1.08); opacity: 1; }
+    }
+
+    @keyframes starPulseLit {
+      0%, 100% { transform: scale(1); }
+      50% { transform: scale(1.13); }
+    }
+
+    @keyframes haloBreath {
+      0%, 100% { transform: scale(0.88); opacity: 0.55; }
+      50% { transform: scale(1.28); opacity: 0.95; }
+    }
+
+    /* Frosted glass panels */
+    .glass-panel {
+      background: rgba(17, 25, 54, 0.8);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      border: 1px solid rgba(255, 244, 214, 0.24);
+      box-shadow: 0 24px 60px rgba(3, 6, 18, 0.78), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+    }
+
+    /* Modals: reliable show/hide using explicit display + opacity */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 60;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 1rem;
+      background: rgba(4, 7, 18, 0.76);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      opacity: 0;
+      transition: opacity 0.28s ease;
+    }
+
+    .modal-backdrop.open {
+      display: flex;
+      opacity: 1;
+    }
+
+    .modal-card {
+      transform: translateY(14px) scale(0.96);
+      opacity: 0;
+      transition: transform 0.3s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.28s ease;
+      max-height: 84dvh;
+      overflow-y: auto;
+      -webkit-overflow-scrolling: touch;
+    }
+
+    .modal-backdrop.open .modal-card {
+      transform: translateY(0) scale(1);
+      opacity: 1;
+    }
+
+    .header-safe {
+      padding-top: max(1rem, env(safe-area-inset-top));
+      padding-left: max(1rem, env(safe-area-inset-left));
+      padding-right: max(1rem, env(safe-area-inset-right));
+    }
+
+    .footer-safe {
+      bottom: max(1.15rem, env(safe-area-inset-bottom));
+      padding-left: max(1rem, env(safe-area-inset-left));
+      padding-right: max(1rem, env(safe-area-inset-right));
+    }
+
+    @keyframes birdBob {
+      0%, 100% { transform: translateY(0px); }
+      50% { transform: translateY(-4px); }
+    }
+    .bird-float {
+      animation: birdBob 3.4s ease-in-out infinite;
+    }
+
+    @keyframes lightTwinkle {
+      0%, 100% { opacity: 0.55; }
+      50% { opacity: 1; }
+    }
+    .xmas-light-1 { animation: lightTwinkle 1.8s ease-in-out infinite; }
+    .xmas-light-2 { animation: lightTwinkle 2.1s ease-in-out infinite 0.5s; }
+    .xmas-light-3 { animation: lightTwinkle 1.6s ease-in-out infinite 1s; }
+  </style>
+</head>
+<body class="select-none">
+
+  <!-- Animated night sky and snow canvases -->
+  <canvas id="skyCanvas"></canvas>
+  <canvas id="snowCanvas"></canvas>
+
+  <!-- Charming Snoopy & Woodstock on red doghouse silhouette at bottom center -->
+  <div id="snoopyScene" aria-hidden="true">
+    <svg viewBox="0 0 1200 200" preserveAspectRatio="xMidYMax slice" class="w-full h-full">
+      <!-- Subtle snowy hill -->
+      <path d="M0,200 L0,162 Q300,118 600,136 T1200,158 L1200,200 Z" fill="#090f24" />
+      <path d="M0,162 Q300,118 600,136 T1200,158" fill="none" stroke="rgba(226,232,240,0.28)" stroke-width="2" />
+
+      <!-- Classic Red Doghouse centered -->
+      <g transform="translate(528, 66)">
+        <!-- House body -->
+        <rect x="28" y="42" width="88" height="50" rx="3" fill="#991b1b" />
+        <!-- Roof triangle -->
+        <polygon points="8,46 72,10 136,46" fill="#dc2626" />
+        <!-- Snow trim on roof -->
+        <path d="M8,46 Q24,38 38,44 Q55,34 72,10 Q90,34 106,44 Q122,38 136,46" fill="none" stroke="#f1f5f9" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" opacity="0.88" />
+        <!-- Holiday lights along eaves -->
+        <circle class="xmas-light-1" cx="26" cy="46" r="2.6" fill="#fde047" />
+        <circle class="xmas-light-2" cx="44" cy="46" r="2.6" fill="#34d399" />
+        <circle class="xmas-light-3" cx="62" cy="46" r="2.6" fill="#fb7185" />
+        <circle class="xmas-light-1" cx="82" cy="46" r="2.6" fill="#fde047" />
+        <circle class="xmas-light-2" cx="100" cy="46" r="2.6" fill="#60a5fa" />
+        <circle class="xmas-light-3" cx="118" cy="46" r="2.6" fill="#fb7185" />
+        <!-- Doorway -->
+        <path d="M52,92 L52,64 A20,20 0 0,1 92,64 L92,92 Z" fill="#070b1a" />
+
+        <!-- Snoopy lying peacefully on top of the doghouse looking up at the stars -->
+        <g transform="translate(42, -5)">
+          <!-- Tail -->
+          <path d="M4,24 Q-3,18 1,14" fill="none" stroke="#f8fafc" stroke-width="3" stroke-linecap="round" />
+          <!-- Body -->
+          <ellipse cx="22" cy="22" rx="19" ry="8.5" fill="#f8fafc" />
+          <!-- Classic back spot -->
+          <ellipse cx="15" cy="20" rx="5" ry="3.2" fill="#0f172a" />
+          <!-- Little paw on belly -->
+          <ellipse cx="26" cy="15" rx="3.5" ry="2.2" transform="rotate(-14 26 15)" fill="#f8fafc" />
+          <!-- Head tilted up towards the sky -->
+          <ellipse cx="42" cy="15" rx="9.5" ry="7.8" transform="rotate(-24 42 15)" fill="#f8fafc" />
+          <!-- Floppy black ear -->
+          <ellipse cx="37" cy="19" rx="3.4" ry="6.5" transform="rotate(18 37 19)" fill="#0f172a" />
+          <!-- Nose -->
+          <circle cx="51" cy="10.5" r="2" fill="#0f172a" />
+          <!-- Collar -->
+          <path d="M33,18 Q35,23 39,24" fill="none" stroke="#ef4444" stroke-width="2.2" stroke-linecap="round" />
+        </g>
+
+        <!-- Woodstock perched nearby -->
+        <g class="bird-float" transform="translate(110, -8)">
+          <ellipse cx="8" cy="11" rx="5.5" ry="4.2" fill="#facc15" />
+          <circle cx="12.5" cy="7.5" r="3.4" fill="#facc15" />
+          <path d="M15.5,7 L19.5,8.2 L15.5,9 Z" fill="#f59e0b" />
+          <circle cx="13.5" cy="6.8" r="0.65" fill="#0f172a" />
+          <path d="M3,9 L0,6 M3,11 L-1,11" stroke="#facc15" stroke-width="1.3" stroke-linecap="round" />
+        </g>
+      </g>
+    </svg>
+  </div>
+
+  <!-- Header -->
+  <header class="header-safe fixed top-0 left-0 right-0 z-20 flex flex-wrap items-center justify-between gap-2.5 sm:gap-3 sm:px-8 sm:py-5 pointer-events-none">
+    <div class="pointer-events-auto max-w-[66%] sm:max-w-none">
+      <h1 class="font-serif-romantic text-xl sm:text-3xl font-semibold tracking-wide text-[#fef9c3] drop-shadow leading-tight">
+        Cielo Interactivo de Recuerdos
+      </h1>
+      <p class="text-[11px] sm:text-sm text-slate-300">
+        Toca cada estrella para descubrir tu regalo navideño
+      </p>
+    </div>
+
+    <div class="flex items-center gap-2 sm:gap-3 pointer-events-auto">
+      <div class="glass-panel rounded-full px-3 sm:px-4 py-1.5 sm:py-2 text-[11px] sm:text-sm font-medium text-[#fef9c3] flex items-center gap-1.5 sm:gap-2">
+        <svg class="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#fde047] shrink-0" viewBox="0 0 24 24" fill="currentColor">
+          <path d="M12 2l2.4 6.6L21 11l-5 4.2 1.5 6.8L12 18.5 6.5 22 8 15.2 3 11l6.6-2.4L12 2z"/>
+        </svg>
+        <span id="counterText">0 / 7 estrellas descubiertas</span>
+      </div>
+
+      <button
+        id="audioToggleBtn"
+        type="button"
+        aria-label="Activar o desactivar sonido ambiental"
+        class="glass-panel rounded-full w-10 h-10 sm:w-auto sm:h-auto sm:px-3.5 sm:py-2 text-xs sm:text-sm text-slate-100 hover:bg-white/15 active:scale-95 transition flex items-center justify-center gap-1.5 cursor-pointer"
+        style="touch-action: manipulation;"
+      >
+        <svg id="audioIconOff" class="w-4 h-4 text-slate-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+          <line x1="23" y1="9" x2="17" y2="15"></line>
+          <line x1="17" y1="9" x2="23" y2="15"></line>
+        </svg>
+        <svg id="audioIconOn" class="w-4 h-4 text-[#fde047] hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+          <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+          <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
+        </svg>
+        <span class="hidden sm:inline" id="audioLabel">Sonido</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- Constellation layer -->
+  <main id="constellationLayer" aria-label="Constelación interactiva de recuerdos">
+    <svg id="constellationLines" viewBox="0 0 100 100" preserveAspectRatio="none"></svg>
+    <div id="starsContainer"></div>
+  </main>
+
+  <!-- Footer / Final message button (high z-index so it's always clickable) -->
+  <footer class="footer-safe fixed left-0 right-0 z-40 flex flex-col items-center justify-center pointer-events-none">
+    <p id="hintFooter" class="text-[11px] sm:text-sm text-slate-200/90 text-center bg-[#070b1a]/75 px-4 py-1.5 rounded-full backdrop-blur-sm border border-[#fef08a]/25 max-w-[92vw]">
+      Enciende las 7 estrellas para desbloquear el mensaje final
+    </p>
+
+    <button
+      id="openFinalLetterBtn"
+      type="button"
+      style="touch-action: manipulation; display: none;"
+      class="pointer-events-auto final-btn-glow rounded-full bg-gradient-to-r from-[#fef08a] via-[#f59e0b] to-[#fde047] text-[#0f172a] font-semibold text-sm sm:text-base px-6 py-3 shadow-2xl hover:scale-105 active:scale-95 transition flex items-center gap-2 cursor-pointer border border-[#fffbeb]"
+    >
+      <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+  <!-- Footer -->
+  <footer class="footer-safe fixed left-0 right-0 z-40 flex flex-col items-center justify-center pointer-events-none">
+    <p id="hintFooter" class="text-[11px] sm:text-sm text-slate-200/90 text-center bg-[#070b1a]/75 px-4 py-1.5 rounded-full backdrop-blur-sm border border-[#fef08a]/25 max-w-[92vw]">
+      Enciende las 7 estrellas para descubrir el mensaje final
+    </p>
+  </footer>
+
+  <!-- Star memory modal -->
+  <div id="memoryModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+    <div class="modal-card glass-panel rounded-3xl w-full max-w-md p-6 sm:p-8 relative text-slate-100">
+      <button
+        id="closeMemoryBtn"
+        type="button"
+        aria-label="Cerrar mensaje"
+        class="absolute top-4 right-4 w-9 h-9 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-slate-100 transition cursor-pointer"
+      >
+        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+          <line x1="18" y1="6" x2="6" y2="18"></line>
+          <line x1="6" y1="6" x2="18" y2="18"></line>
+        </svg>
+      </button>
+
+      <div class="flex items-center gap-3 mb-4">
+        <div id="modalIconWrap" class="w-11 h-11 rounded-2xl flex items-center justify-center border border-[#fde047]/45 bg-[#fde047]/15 text-[#fde047] shrink-0"></div>
+        <div>
+          <p id="modalLabel" class="text-[11px] uppercase tracking-[0.2em] text-[#fde047]"></p>
+          <h2 id="modalTitle" class="font-serif-romantic text-2xl sm:text-3xl font-semibold text-[#fef9c3] leading-tight"></h2>
+        </div>
+      </div>
+
+      <p id="modalMessage" class="text-sm sm:text-base leading-relaxed text-slate-100/95 whitespace-pre-line mb-6"></p>
+
+      <div class="flex items-center justify-between gap-3 pt-4 border-t border-white/15">
+        <span class="text-xs text-[#fde047] flex items-center gap-1.5">
+          <span class="w-2 h-2 rounded-full bg-[#fde047] inline-block"></span>
+          Estrella encendida
+        </span>
+        <button
+          id="closeMemoryConfirmBtn"
+          type="button"
+          class="rounded-full bg-[#fde047]/20 hover:bg-[#fde047]/35 border border-[#fde047]/45 px-4 py-2 text-xs sm:text-sm font-medium text-[#fef9c3] transition cursor-pointer"
+        >
+          Volver al cielo
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Final message modal -->
+  <div id="finalModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="finalTitle">
+    <div class="modal-card glass-panel rounded-3xl w-full max-w-md p-7 sm:p-9 relative text-slate-100 text-center border border-[#fde047]/50">
+      <button
+        id="closeFinalBtn"
+        type="button"
+        aria-label="Cerrar mensaje final"
+        class="absolute top-4 right-4 w-9 h-9 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-slate-100 transition cursor-pointer"
+      >
+        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+          <line x1="18" y1="6" x2="6" y2="18"></line>
+          <line x1="6" y1="6" x2="18" y2="18"></line>
+        </svg>
+      </button>
+
+      <div class="inline-flex items-center justify-center w-14 h-14 rounded-full bg-[#fde047]/15 border border-[#fde047]/55 text-[#fde047] mb-4">
+        <svg class="w-7 h-7" viewBox="0 0 24 24" fill="currentColor">
+          <path d="M12 2l2.4 6.6L21 11l-5 4.2 1.5 6.8L12 18.5 6.5 22 8 15.2 3 11l6.6-2.4L12 2z"/>
+        </svg>
+      </div>
+
+      <p class="text-[11px] uppercase tracking-[0.25em] text-[#fde047] mb-2">Constelación completa</p>
+
+      <h2 id="finalTitle" class="font-serif-romantic text-3xl text-[#fef9c3] mb-5">
+        Sorpresa de Navidad
+      </h2>
+
+      <div class="flex items-center justify-center gap-3 mb-5 opacity-75">
+        <span class="h-px w-12 bg-[#fde047]"></span>
+        <svg class="w-4 h-4 text-[#fde047]" viewBox="0 0 24 24" fill="currentColor">
+          <path d="M12 2l2.4 6.6L21 11l-5 4.2 1.5 6.8L12 18.5 6.5 22 8 15.2 3 11l6.6-2.4L12 2z"/>
+        </svg>
+        <span class="h-px w-12 bg-[#fde047]"></span>
+      </div>
+
+      <p class="text-base sm:text-lg font-medium text-[#fef9c3] leading-relaxed bg-[#070b1a]/75 border border-[#fde047]/35 rounded-2xl px-5 py-6 mb-6">
+        este texto se abrirá a medianoche en nuestro chat
+      </p>
+
+      <button
+        id="closeFinalConfirmBtn"
+        type="button"
+        class="rounded-full bg-gradient-to-r from-[#fef08a] to-[#f59e0b] text-[#0f172a] font-semibold px-6 py-2.5 text-sm hover:opacity-95 transition cursor-pointer"
+      >
+        Volver al cielo
+      </button>
+    </div>
+  </div>
+
+  <script>
+    const recuerdos = [
+      {
+        id: 0,
+        titulo: "El inicio.",
+        etiqueta: "Estrella 1 • El comienzo",
+        mensaje: "Aqui es donde todo inicio, así como esta primera estrella empieza este pequeño recorrido festivo, nuestra relación comenzó así también, con algo pequeño pero tierno, una salida que no fue como las demás.",
+        x: 15, y: 50,
+        mobileX: 22, mobileY: 22,
+        icon: '<svg class="w-4 h-4" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l2.1 6.4L20.5 10l-6.4 2.1L12 18.5l-2.1-6.4L3.5 10l6.4-1.6L12 2z"/></svg>'
+      },
+      {
+        id: 1,
+        titulo: "Tu y yo",
+        etiqueta: "Estrella 2 • Aventuras juntos",
+        mensaje: "Durante todos estos maravillosos meses hemos vivido cosas asombrosas, hemos hecho planes que por mucho tiempo pensamos que serían lejanos, o que no pasarían, las pijamadas, el 7 de velitas, Halloween, el viaje al lago, subir Monserrate, tantas cosas que simplemente no esperabamos vivir.",
+        x: 28, y: 31,
+        mobileX: 76, mobileY: 27,
+        icon: '<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 21l4-10 4 10"/><path d="M3 21l5.5-9 3 4.5 4.5-7 5 11.5"/></svg>'
+      },
+      {
+        id: 2,
+        titulo: "La receta del amor, un intento de poema",
+        etiqueta: "Estrella 3 • Poesía",
+        mensaje: "Muchos buscan por mar y tierra, otros por cielo y espacio, y aunque aterra, quieren saber donde esta ese salto, ese que con ojos cerrados, hace volar a miles por el aire, que por mas cansados, sienten que están en el baile, aquel en el que dos corazones laten iguales, aquel donde los cuerpos se comparten, y las almas se invade, el plato del que algunos tienen temor, y otros ilusión, la receta del amor.",
+        x: 41, y: 47,
+        mobileX: 28, mobileY: 39,
+        icon: '<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.24 12.24a6 6 0 0 0-8.49-8.49L5 10.5V19h8.5z"/><line x1="16" y1="8" x2="2" y2="22"/></svg>'
+      },
+      {
+        id: 3,
+        titulo: "el ave Jian",
+        etiqueta: "Estrella 4 • Leyenda de dos alas",
+        mensaje: "Aquí me pongo un poquito nerdo kajsjs, pero me gusta demasiado lo que el ave es y representa. Se cuenta que el Jian es un ave con un solo ojo y una sola ala, así que no puede volar solo, pero, si dos se unen, pueden volar hasta donde quieran, y así me siento contigo de alguna forma, podemos volar solos a diferencia del Jian, pero siento que, volando juntos, terminamos de completar lo que hacía falta para llegar mas alto.",
+        x: 52, y: 24,
+        mobileX: 74, mobileY: 45,
+        icon: '<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12c2.5-4 6-4 8-1 2-3 5.5-3 8 1"/><path d="M6 16c2-2.5 4.5-2.5 6 0 1.5-2.5 4-2.5 6 0"/></svg>'
+      },
+      {
+        id: 4,
+        titulo: "7 de velitas",
+        etiqueta: "Estrella 5 • Noche inolvidable",
+        mensaje: "Es un regalo de navidad así que, porque no recordar la fecha donde los deseos y anhelos son el centro y lo mas bello de la noche, esa velada en la que sin planear nada terminamos pasando todo el dia y la noche juntos, esa velada en la que por primera vez dormimos juntos como tal, esa sera siempre la noche inolvidable de diciembre a tu lado.",
+        x: 65, y: 42,
+        mobileX: 48, mobileY: 56,
+        icon: '<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2s4 3.8 4 7a4 4 0 1 1-8 0c0-3.2 4-7 4-7z"/><rect x="9" y="13" width="6" height="8" rx="1"/></svg>'
+      },
+      {
+        id: 5,
+        titulo: "Un pequeño guiñó",
+        etiqueta: "Estrella 6 • Mi pitufina",
+        mensaje: "\"Como me llamarías tu?\" Mi pitufina y mi niña, solo esos dos, porque eso es lo que eres, la única mujer en el mundo para mí, la única persona que quiero consentir y ver feliz todita la vida, porque, antes de diciembre, llego una chica no muy alta, de ojor marrones alegres, de sonrisa bella, lunar coqueto y corazón inmenso a cambiar mi realidad.",
+        x: 75, y: 58,
+        mobileX: 22, mobileY: 67,
+        icon: '<svg class="w-4 h-4" viewBox="0 0 24 24" fill="currentColor"><path d="M12 21s-6.7-4.4-9.3-8.3C.6 9.6 2.2 5.5 6 4.8c2.2-.4 4.3.7 6 2.6 1.7-1.9 3.8-3 6-2.6 3.8.7 5.4 4.8 3.3 7.9C18.7 16.6 12 21 12 21z"/></svg>'
+      },
+      {
+        id: 6,
+        titulo: "Antes de finalizar.",
+        etiqueta: "Estrella 7 • Feliz Navidad",
+        mensaje: "Felicidades, estas acercándote al gran final, pero alto ahí, porque antes de terminar este recorrido, quiero que te tomés el tiempo de simplemente disfrutar el momento, sea cual sea en el que lo estes \"abriendo\" disfruta de esta navidad tanto como puedas, no fue un año fácil y aún así aquí estas dando todo de ti por ser mejor, y mereces sentir felicidad en tu corazón todos los días, en especial fechas así.",
+        x: 86, y: 32,
+        mobileX: 76, mobileY: 68,
+        icon: '<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 12 20 22 4 22 4 12"/><rect x="2" y="7" width="20" height="5"/><line x1="12" y1="22" x2="12" y2="7"/><path d="M12 7H7.5a2.5 2.5 0 0 1 0-5C11 2 12 7 12 7z"/><path d="M12 7h4.5a2.5 2.5 0 0 0 0-5C13 2 12 7 12 7z"/></svg>'
+      }
+    ];
+
+    const conexiones = [
+      [0, 1],
+      [1, 2],
+      [2, 3],
+      [3, 4],
+      [4, 5],
+      [4, 6]
+    ];
+
+    const descubiertas = new Set();
+    let finalMostrado = false;
+    let bgStars = [];
+    let shootingStars = [];
+    let snowflakes = [];
+    let snowEnabled = false;
+    let audioCtx = null;
+    let audioActivo = false;
+    let musicInterval = null;
+
+    const skyCanvas = document.getElementById("skyCanvas");
+    const skyCtx = skyCanvas.getContext("2d");
+    const snowCanvas = document.getElementById("snowCanvas");
+    const snowCtx = snowCanvas.getContext("2d");
+
+    const starsContainer = document.getElementById("starsContainer");
+    const constellationLines = document.getElementById("constellationLines");
+    const counterText = document.getElementById("counterText");
+    const hintFooter = document.getElementById("hintFooter");
+
+    const memoryModal = document.getElementById("memoryModal");
+    const modalIconWrap = document.getElementById("modalIconWrap");
+    const modalLabel = document.getElementById("modalLabel");
+    const modalTitle = document.getElementById("modalTitle");
+    const modalMessage = document.getElementById("modalMessage");
+    const closeMemoryBtn = document.getElementById("closeMemoryBtn");
+    const closeMemoryConfirmBtn = document.getElementById("closeMemoryConfirmBtn");
+
+    const finalModal = document.getElementById("finalModal");
+    const closeFinalBtn = document.getElementById("closeFinalBtn");
+    const closeFinalConfirmBtn = document.getElementById("closeFinalConfirmBtn");
+
+    const audioToggleBtn = document.getElementById("audioToggleBtn");
+    const audioIconOff = document.getElementById("audioIconOff");
+    const audioIconOn = document.getElementById("audioIconOn");
+    const audioLabel = document.getElementById("audioLabel");
+
+    function esPantallaMovil() {
+      return window.innerWidth <= 640;
+    }
+
+    function obtenerCoords(recuerdo) {
+      return esPantallaMovil()
+        ? { x: recuerdo.mobileX, y: recuerdo.mobileY }
+        : { x: recuerdo.x, y: recuerdo.y };
+    }
+
+    function resizeCanvases() {
+      skyCanvas.width = window.innerWidth;
+      skyCanvas.height = window.innerHeight;
+      snowCanvas.width = window.innerWidth;
+      snowCanvas.height = window.innerHeight;
+      crearEstrellasFondo();
+      crearCoposNieve();
+      posicionarEstrellasYLineas();
+    }
+
+    function crearEstrellasFondo() {
+      const cantidad = Math.min(220, Math.floor((window.innerWidth * window.innerHeight) / 6500));
+      bgStars = [];
+      for (let i = 0; i < cantidad; i++) {
+        bgStars.push({
+          x: Math.random() * skyCanvas.width,
+          y: Math.random() * skyCanvas.height,
+          r: Math.random() * 1.6 + 0.35,
+          alpha: Math.random() * 0.75 + 0.25,
+          speed: Math.random() * 0.015 + 0.005,
+          phase: Math.random() * Math.PI * 2,
+          tint: Math.random() < 0.25 ? "254, 240, 138" : "248, 250, 252"
+        });
+      }
+    }
+
+    function crearEstrellaFugaz() {
+      if (shootingStars.length > 2) return;
+      shootingStars.push({
+        x: Math.random() * skyCanvas.width * 0.75,
+        y: Math.random() * skyCanvas.height * 0.35,
+        len: Math.random() * 90 + 65,
+        speed: Math.random() * 8 + 6,
+        angle: Math.PI / 4 + (Math.random() * 0.2 - 0.1),
+        opacity: 1
+      });
+    }
+
+    function crearCoposNieve() {
+      const cantidad = Math.min(110, Math.floor(window.innerWidth / 12));
+      snowflakes = [];
+      for (let i = 0; i < cantidad; i++) {
+        snowflakes.push({
+          x: Math.random() * snowCanvas.width,
+          y: Math.random() * snowCanvas.height,
+          r: Math.random() * 2.6 + 1,
+          vy: Math.random() * 0.9 + 0.45,
+          vx: Math.random() * 0.5 - 0.25,
+          opacity: Math.random() * 0.7 + 0.25
+        });
+      }
+    }
+
+    function animarCielo() {
+      skyCtx.clearRect(0, 0, skyCanvas.width, skyCanvas.height);
+
+      for (let i = 0; i < bgStars.length; i++) {
+        const s = bgStars[i];
+        s.phase += s.speed;
+        const twinkle = s.alpha * (0.65 + 0.35 * Math.sin(s.phase));
+        skyCtx.beginPath();
+        skyCtx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
+        skyCtx.fillStyle = "rgba(" + s.tint + ", " + twinkle.toFixed(3) + ")";
+        skyCtx.fill();
+      }
+
+      if (Math.random() < 0.005) crearEstrellaFugaz();
+
+      for (let i = shootingStars.length - 1; i >= 0; i--) {
+        const st = shootingStars[i];
+        const endX = st.x - Math.cos(st.angle) * st.len;
+        const endY = st.y - Math.sin(st.angle) * st.len;
+        const grad = skyCtx.createLinearGradient(st.x, st.y, endX, endY);
+        grad.addColorStop(0, "rgba(255, 255, 255, " + st.opacity.toFixed(2) + ")");
+        grad.addColorStop(0.4, "rgba(253, 224, 71, " + (st.opacity * 0.65).toFixed(2) + ")");
+        grad.addColorStop(1, "rgba(253, 224, 71, 0)");
+
+        skyCtx.beginPath();
+        skyCtx.moveTo(st.x, st.y);
+        skyCtx.lineTo(endX, endY);
+        skyCtx.strokeStyle = grad;
+        skyCtx.lineWidth = 2;
+        skyCtx.stroke();
+
+        st.x += Math.cos(st.angle) * st.speed;
+        st.y += Math.sin(st.angle) * st.speed;
+        st.opacity -= 0.015;
+        if (st.opacity <= 0) shootingStars.splice(i, 1);
+      }
+
+      if (snowEnabled) {
+        snowCtx.clearRect(0, 0, snowCanvas.width, snowCanvas.height);
+        for (let i = 0; i < snowflakes.length; i++) {
+          const f = snowflakes[i];
+          f.y += f.vy;
+          f.x += f.vx;
+          if (f.y > snowCanvas.height + 6) {
+            f.y = -6;
+            f.x = Math.random() * snowCanvas.width;
+          }
+          if (f.x > snowCanvas.width + 6) f.x = -6;
+          if (f.x < -6) f.x = snowCanvas.width + 6;
+
+          snowCtx.beginPath();
+          snowCtx.arc(f.x, f.y, f.r, 0, Math.PI * 2);
+          snowCtx.fillStyle = "rgba(248, 250, 252, " + f.opacity.toFixed(2) + ")";
+          snowCtx.fill();
+        }
+      }
+
+      requestAnimationFrame(animarCielo);
+    }
+
+    function dibujarLineas() {
+      constellationLines.innerHTML = "";
+      conexiones.forEach(function (par) {
+        const a = obtenerCoords(recuerdos[par[0]]);
+        const b = obtenerCoords(recuerdos[par[1]]);
+        const line = document.createElementNS("http://www.w3.org/2000/svg", "line");
+        line.setAttribute("x1", a.x);
+        line.setAttribute("y1", a.y);
+        line.setAttribute("x2", b.x);
+        line.setAttribute("y2", b.y);
+        line.setAttribute("class", "constellation-line");
+        line.dataset.a = par[0];
+        line.dataset.b = par[1];
+        constellationLines.appendChild(line);
+      });
+      actualizarLineas();
+    }
+
+    function posicionarEstrellasYLineas() {
+      dibujarLineas();
+      const botones = starsContainer.querySelectorAll(".star-node");
+      botones.forEach(function (btn, idx) {
+        const c = obtenerCoords(recuerdos[idx]);
+        btn.style.left = c.x + "%";
+        btn.style.top = c.y + "%";
+      });
+    }
+
+    function actualizarLineas() {
+      constellationLines.querySelectorAll(".constellation-line").forEach(function (line) {
+        const a = Number(line.dataset.a);
+        const b = Number(line.dataset.b);
+        if (descubiertas.has(a) && descubiertas.has(b)) {
+          line.classList.add("lit");
+        }
+      });
+    }
+
+    function crearEstrellasInteractivas() {
+      starsContainer.innerHTML = "";
+      recuerdos.forEach(function (recuerdo, idx) {
+        const coords = obtenerCoords(recuerdo);
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "star-node";
+        btn.style.left = coords.x + "%";
+        btn.style.top = coords.y + "%";
+        btn.setAttribute("aria-label", recuerdo.titulo);
+
+        const halo = document.createElement("span");
+        halo.className = "star-halo";
+        halo.style.animationDelay = (idx * 0.35) + "s";
+
+        const badge = document.createElement("span");
+        badge.className = "star-badge";
+        badge.style.animationDelay = (idx * 0.35) + "s";
+        badge.innerHTML = recuerdo.icon;
+
+        const tooltip = document.createElement("span");
+        tooltip.className = "star-tooltip";
+        tooltip.textContent = recuerdo.titulo;
+
+        btn.appendChild(halo);
+        btn.appendChild(badge);
+        btn.appendChild(tooltip);
+
+        btn.addEventListener("click", function () {
+          abrirRecuerdo(recuerdo, btn);
+        });
+
+        starsContainer.appendChild(btn);
+      });
+    }
+
+    function tocarNotaCajaMusica(freq, duracion) {
+      if (!audioActivo || !audioCtx) return;
+      try {
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = "sine";
+        osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+        gain.gain.setValueAtTime(0.001, audioCtx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.06, audioCtx.currentTime + 0.04);
+        gain.gain.exponentialRampToValueAtTime(0.0001, audioCtx.currentTime + duracion);
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.start();
+        osc.stop(audioCtx.currentTime + duracion + 0.05);
+      } catch (e) {}
+    }
+
+    function alternarAudio() {
+      try {
+        if (!audioActivo) {
+          if (!audioCtx) {
+            const Ctx = window.AudioContext || window.webkitAudioContext;
+            audioCtx = new Ctx();
+          }
+          if (audioCtx.state === "suspended") audioCtx.resume();
+          audioActivo = true;
+          audioIconOff.classList.add("hidden");
+          audioIconOn.classList.remove("hidden");
+          if (audioLabel) audioLabel.textContent = "Sonido on";
+
+          const melodia = [523.25, 659.25, 783.99, 659.25, 587.33, 698.46, 880.0, 698.46];
+          let step = 0;
+          tocarNotaCajaMusica(melodia[step++ % melodia.length], 1.8);
+          musicInterval = setInterval(function () {
+            if (!audioActivo) return;
+            tocarNotaCajaMusica(melodia[step % melodia.length], 1.9);
+            step++;
+          }, 950);
+        } else {
+          audioActivo = false;
+          if (musicInterval) clearInterval(musicInterval);
+          audioIconOn.classList.add("hidden");
+          audioIconOff.classList.remove("hidden");
+          if (audioLabel) audioLabel.textContent = "Sonido";
+        }
+      } catch (e) {}
+    }
+
+    function abrirRecuerdo(recuerdo, boton) {
+      tocarNotaCajaMusica(783.99, 1.4);
+
+      if (!descubiertas.has(recuerdo.id)) {
+        descubiertas.add(recuerdo.id);
+        boton.classList.add("discovered");
+        counterText.textContent = descubiertas.size + " / " + recuerdos.length + " estrellas descubiertas";
+        actualizarLineas();
+        if (descubiertas.size === recuerdos.length) {
+          hintFooter.textContent = "✨ Constelación completa";
+        }
+      }
+
+      modalIconWrap.innerHTML = recuerdo.icon;
+      modalLabel.textContent = recuerdo.etiqueta;
+      modalTitle.textContent = recuerdo.titulo;
+      modalMessage.textContent = recuerdo.mensaje;
+      memoryModal.style.display = "flex";
+      requestAnimationFrame(function () {
+        memoryModal.classList.add("open");
+      });
+    }
+
+    function cerrarRecuerdo() {
+      const debeAbrirFinal = !finalMostrado && descubiertas.size === recuerdos.length;
+      memoryModal.classList.remove("open");
+      setTimeout(function () {
+        if (!memoryModal.classList.contains("open")) {
+          memoryModal.style.display = "none";
+          if (debeAbrirFinal) {
+            finalMostrado = true;
+            abrirFinal();
+          }
+        }
+      }, 280);
+    }
+
+    function abrirFinal() {
+      tocarNotaCajaMusica(987.77, 1.8);
+      snowEnabled = true;
+      snowCanvas.classList.add("active");
+      finalModal.style.display = "flex";
+      requestAnimationFrame(function () {
+        finalModal.classList.add("open");
+      });
+    }
+
+    function cerrarFinal() {
+      finalModal.classList.remove("open");
+      setTimeout(function () {
+        if (!finalModal.classList.contains("open")) {
+          finalModal.style.display = "none";
+        }
+      }, 280);
+    }
+
+    closeMemoryBtn.addEventListener("click", cerrarRecuerdo);
+    closeMemoryConfirmBtn.addEventListener("click", cerrarRecuerdo);
+    memoryModal.addEventListener("click", function (e) {
+      if (e.target === memoryModal) cerrarRecuerdo();
+    });
+
+    closeFinalBtn.addEventListener("click", cerrarFinal);
+    closeFinalConfirmBtn.addEventListener("click", cerrarFinal);
+    finalModal.addEventListener("click", function (e) {
+      if (e.target === finalModal) cerrarFinal();
+    });
+
+    audioToggleBtn.addEventListener("click", alternarAudio);
+
+    document.addEventListener("keydown", function (e) {
+      if (e.key === "Escape") {
+        cerrarRecuerdo();
+        cerrarFinal();
+      }
+    });
+
+    window.addEventListener("resize", resizeCanvases);
+
+    window.onload = function () {
+      resizeCanvases();
+      dibujarLineas();
+      crearEstrellasInteractivas();
+      animarCielo();
+    };
+  </script>
+</body>
+</html>
